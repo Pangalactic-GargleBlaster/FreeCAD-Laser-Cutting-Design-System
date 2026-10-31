@@ -77,3 +77,43 @@ FreeCADCmd tools/manufacturing/export_laser_sheets.py
 
 The project supplies its own metadata export and publication script. See
 `Bed/tools/build_manufacturing.py` for a complete, validated example.
+
+
+## Estimate laser cutting time
+
+`estimate_laser_time.py` measures the cut paths in the combined `map.svg` and
+runs with standard Python, without FreeCAD or additional packages. Pass the
+manufacturing folder, its `sheets/` folder, or the SVG itself:
+
+```text
+python3 tools/manufacturing/estimate_laser_time.py /path/to/manufacturing --speed 10
+python3 tools/manufacturing/estimate_laser_time.py /path/to/map.svg --speed 600 --speed-unit mm/min --per-sheet
+python3 tools/manufacturing/estimate_laser_time.py /path/to/manufacturing --speed 10 --passes 2 --pierce-seconds 0.1 --sheet-overhead-seconds 120 --json
+```
+
+`--speed` is required and defaults to units of mm/s. `--speed-unit mm/min`
+changes the units for both cutting and engraving speeds. The report includes
+cut length, cut contours, cutting time, optional allowances, and total time;
+`--per-sheet` prints the sheet breakdown and `--json` emits the full report.
+Passes multiply cut length and the per-contour piercing allowance. The sheet
+allowance is applied once per sheet. Travel between contours is not counted as
+cutting.
+
+Red engraving paths are measured separately and excluded from time unless
+`--engrave-speed` is provided. `--engrave-passes` defaults to one. This estimates
+vector tracing only: filled/raster engraving needs scan spacing, scan direction,
+and machine behavior, which the preview map does not specify.
+
+These are constant-speed estimates using the sampled preview paths (currently
+exported with 0.2 mm deflection). Acceleration, corner slowdown, rapid travel,
+and other machine delays are excluded; use measured piercing and sheet
+allowances for known fixed overheads. Sheet borders, labels, and preview fills
+are excluded. SVG physical units and nested transforms are respected. The
+script accepts the exporter's M/L/Z paths plus H/V and relative forms; it rejects
+unsupported curve commands rather than silently underestimating modified SVGs.
+
+Run its tests with:
+
+```text
+python3 -m unittest discover -s tests -p test_estimate_laser_time.py
+```
