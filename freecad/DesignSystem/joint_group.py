@@ -225,6 +225,8 @@ def _convex_hull(points):
 
 
 def _projected_cavity(body_shape, tool, planes):
+    if not body_shape.BoundBox.intersect(tool.BoundBox):
+        return []
     intersection = body_shape.common(tool)
     if intersection.Volume <= LINEAR_TOLERANCE:
         return []
@@ -256,6 +258,25 @@ def _projected_cavity(body_shape, tool, planes):
         )
         cuts.append(cut)
     return cuts
+
+
+def _touches(finger, shape):
+    """Whether a finger overlaps or touches a panel."""
+    box = finger.BoundBox
+    box.enlarge(LINEAR_TOLERANCE * 10)
+    if not box.intersect(shape.BoundBox):
+        return False
+    return (finger.common(shape).Volume > LINEAR_TOLERANCE
+            or finger.distToShape(shape)[0] <= LINEAR_TOLERANCE)
+
+
+def _cut_and_fuse(shape, cutters, planes, fingers):
+    """Cut every cutter's projected cavity from a panel, then fuse on the
+    fingers that touch it, each in one boolean."""
+    cuts = [cut for cutter in cutters for cut in _projected_cavity(shape, cutter, planes)]
+    result = shape.cut(cuts) if cuts else shape
+    own = [finger for finger in fingers if _touches(finger, shape)]
+    return result.fuse(own) if own else result
 
 
 def solve_joint(source_faces, receiver_objs, finger_count, overshoot=0,
@@ -373,28 +394,16 @@ def solve_joint(source_faces, receiver_objs, finger_count, overshoot=0,
         receiver_fingers_by_body.setdefault(body, []).extend(own_fingers)
     finished = {}
     for body, base, _ in source_pairs:
-        shape = base.Shape
-        for finger in receiver_cutters:
-            for cut in _projected_cavity(shape, finger, source_planes[body]):
-                shape = shape.cut(cut)
-        for finger in source_fingers_by_body.get(body, ()):
-            if finger.common(base.Shape).Volume > LINEAR_TOLERANCE or \
-                    finger.distToShape(base.Shape)[0] <= LINEAR_TOLERANCE:
-                shape = shape.fuse(finger)
+        shape = _cut_and_fuse(base.Shape, receiver_cutters, source_planes[body],
+                              source_fingers_by_body.get(body, ()))
         # OCC can invalidate planar wires while refining a valid boolean result.
         refined = shape.removeSplitter()
         finished[body] = keep_dominant_solid(
             refined if refined.isValid() else shape
         )
     for body, base in receiver_pairs:
-        shape = base.Shape
-        for finger in source_cutters:
-            for cut in _projected_cavity(shape, finger, receiver_planes[body]):
-                shape = shape.cut(cut)
-        for finger in receiver_fingers_by_body.get(body, ()):
-            if finger.common(base.Shape).Volume > LINEAR_TOLERANCE or \
-                    finger.distToShape(base.Shape)[0] <= LINEAR_TOLERANCE:
-                shape = shape.fuse(finger)
+        shape = _cut_and_fuse(base.Shape, source_cutters, receiver_planes[body],
+                              receiver_fingers_by_body.get(body, ()))
         # OCC can invalidate planar wires while refining a valid boolean result.
         refined = shape.removeSplitter()
         finished[body] = keep_dominant_solid(
@@ -670,6 +679,15 @@ def create_joint_group(source_faces, receiver_objs, finger_count,
     plan.ReceiverOvershoot = receiver_overshoot
     plan.ReceiverFilletRadius = receiver_fillet_radius
     GroupPlanProxy(plan)
+    # The recompute would solve the joint again: hand it the solution checked
+    # above. The cache key still compares the inputs, so a change re-solves.
+    plan.Proxy._solution_cache = (
+        source_features + receiver_features,
+        [feature.Shape for feature in source_features + receiver_features],
+        (tuple(name for _, name in source_faces), int(finger_count), overshoot,
+         fillet_radius, receiver_overshoot, receiver_fillet_radius),
+        preview,
+    )
     def transferred_expression(expression):
         return expression.replace(
             "SelectedEdgeLength", f"{inputs.Name}.SourceThickness"

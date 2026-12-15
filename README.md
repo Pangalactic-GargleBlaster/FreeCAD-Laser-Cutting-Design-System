@@ -9,6 +9,7 @@ project uses this repository as a pinned submodule.
 | Location | Purpose |
 | --- | --- |
 | `freecad/DesignSystem/` | FreeCAD workbench, parametric finger and half-lap joints, panel and drawer helpers. |
+| `freecad/DesignSystem/lamination.py` | Dowel holes that align the plies of a laminated panel (see [Lamination](#lamination)). |
 | `tools/manufacturing/` | Reusable profile DXF export, group-aware sheet packing, sheet DXF export, and engraving helpers. See its README for inputs and command sequence. |
 | `tools/check_overlaps.py` | Positive-volume collision check for any saved FreeCAD project. |
 | `tools/audit_panel_symmetry.py` | In-plane symmetry audit of saved panel bodies. |
@@ -128,6 +129,16 @@ two; one when a slot reaches a panel corner).
 offset panel ends. For aligned panels, select an end face to leave intact:
 its set opens on the opposite end, and the other set opens on that face's end.
 The resulting **Half Lap** controller holds the editable fillet radius.
+
+## Lamination
+
+A panel thicker than one sheet is laminated: its plies are glued face to
+face, aligned by two dowels through every ply. `lamination.dowel_points`
+places the two dowel centres as far apart as fits, each a margin inside every
+ply's outline and, optionally, a wider margin inside the unjointed blank, clear
+of finger roots. It tests a grid of points against the plies' outlines in 2D,
+so a panel takes well under a second. `lamination.add_dowel_holes` cuts the
+holes through each ply body as `PartDesign::SubtractiveCylinder` features.
 
 The bed model, design assets, and manufacturing DXFs live in
 [LaserCutBed](https://github.com/Pangalactic-GargleBlaster/LaserCutBed).

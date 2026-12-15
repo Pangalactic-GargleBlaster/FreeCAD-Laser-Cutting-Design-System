@@ -160,8 +160,27 @@ def close(actual, expected, tolerance=LINEAR_TOLERANCE):
     return abs(actual - expected) <= tolerance
 
 
+_VALIDATED_PANELS = {}
+
+
 def validate_panel_shape(shape, label="body"):
-    """Require a single sheet-like solid with two broad parallel faces."""
+    """Require a single sheet-like solid with two broad parallel faces.
+
+    A shape already validated (the same shape, not an equal copy) returns its
+    thickness without checking again: isValid is slow on a large panel.
+    """
+    key = shape.hashCode() if not shape.isNull() else None
+    known = _VALIDATED_PANELS.get(key)
+    if known is not None and known[0].isSame(shape):
+        return known[1]
+    thickness = _validate_panel_shape(shape, label)
+    if len(_VALIDATED_PANELS) > 4096:
+        _VALIDATED_PANELS.clear()
+    _VALIDATED_PANELS[key] = (shape, thickness)
+    return thickness
+
+
+def _validate_panel_shape(shape, label):
     if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
         raise JointValidationError(f"{label} must be one valid panel solid.")
     faces = sorted(

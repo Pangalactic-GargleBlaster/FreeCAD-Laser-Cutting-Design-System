@@ -11,6 +11,13 @@ import Part
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR / "freecad" / "DesignSystem"))
+# FreeCAD preloads the installed workbench's copy of these modules; test this
+# repository's.
+for _module in ("finger_joint", "joint_group", "half_lap", "panel", "drawer_components",
+                "lamination"):
+    if not str(getattr(sys.modules.get(_module), "__file__", PROJECT_DIR)).startswith(
+            str(PROJECT_DIR)):
+        del sys.modules[_module]
 
 from finger_joint import JointValidationError, _body_and_base  # noqa: E402
 from half_lap import HalfLapFaceRequired, create_half_lap, solve_half_lap  # noqa: E402
