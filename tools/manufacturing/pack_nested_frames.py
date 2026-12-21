@@ -2,6 +2,7 @@
 import copy, json, os, random, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from pack_laser_rectangles import Sheet, ceil_mm, validate
+import interlocked_pairs
 
 def main(manifest_path, metadata_path, config_path, output_path):
     records={r['body_name']:r for r in json.load(open(manifest_path))}
@@ -15,13 +16,20 @@ def main(manifest_path, metadata_path, config_path, output_path):
     nested={name for faces in groups.values() for name in faces}
     if len(nested)!=sum(map(len,groups.values())):
         raise ValueError('Nested body appears in multiple openings')
+    # An interlocked pair packs as its first body, sized to the pair rectangle.
+    pair_seconds=interlocked_pairs.seconds(records)
+    if nested & (set(pair_seconds)|set(pair_seconds.values())) or \
+            set(groups) & (set(pair_seconds)|set(pair_seconds.values())):
+        raise ValueError('A body cannot be both nested and interlocked')
     minimum_frame_clearance=float('inf')
     items=[]
     for name,r in records.items():
-        if name not in nested:
-            items.append({'body_name':name,'width_mm':ceil_mm(r['width_mm']),
-                          'height_mm':ceil_mm(r['height_mm']),
-                          'area_mm2':ceil_mm(r['area_mm2'])})
+        if name not in nested and name not in pair_seconds:
+            width,height=interlocked_pairs.packing_dims(records,name)
+            area=r['area_mm2']+(records[r['interlock']['partner']]['area_mm2']
+                                if (r.get('interlock') or {}).get('role')=='first' else 0)
+            items.append({'body_name':name,'width_mm':width,
+                          'height_mm':height,'area_mm2':ceil_mm(area)})
     def projected_min(name, key):
         axis_vector=records[name][key]
         axis=next(i for i,x in enumerate(axis_vector) if abs(x)>0.5)
@@ -190,7 +198,7 @@ def main(manifest_path, metadata_path, config_path, output_path):
                 expanded.append({'body_name':face,'x_mm':x,'y_mm':y,
                                  'width_mm':w,'height_mm':h,
                                  'rotation_deg':p['rotation_deg']})
-        sheet.parts=expanded
+        sheet.parts=[q for p in expanded for q in interlocked_pairs.expand(p,records)]
     all_names=[p['body_name'] for s in sheets for p in s.parts]
     if sorted(all_names)!=sorted(records):raise ValueError('Missing or duplicate bodies')
     sheet_for={p['body_name']:i for i,sheet in enumerate(sheets) for p in sheet.parts}
@@ -208,6 +216,8 @@ def main(manifest_path, metadata_path, config_path, output_path):
             'nested_groups':groups,
             'adjacent_stacks':stacks,
             'sheets':[{'number':i+1,'parts':s.parts} for i,s in enumerate(sheets)]}
+    if pair_seconds:
+        result['interlocked_pairs']={v:k for k,v in pair_seconds.items()}
     with open(output_path,'w') as out:json.dump(result,out,indent=2)
     print('NESTED_LAYOUT',len(sheets),'SHEETS',len(items),'PACKING_ITEMS',len(all_names),'BODIES',flush=True)
 

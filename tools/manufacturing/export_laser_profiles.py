@@ -31,6 +31,42 @@ def vector_list(vector):
     return [vector.x, vector.y, vector.z]
 
 
+def import_interlocked_pairs():
+    """Import the sibling helper; FreeCADCmd does not always define __file__."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        here = next(os.path.dirname(os.path.abspath(arg)) for arg in sys.argv
+                    if arg.endswith('export_laser_profiles.py'))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import interlocked_pairs
+    return interlocked_pairs
+
+
+def add_interlocks(config, records, profiles):
+    """Fit each configured interlocked pair and record it on both manifest records."""
+    pairs = config.get('interlocked_pairs', [])
+    if not pairs:
+        return
+    helper = import_interlocked_pairs()
+    by_name = {r['body_name']: r for r in records}
+    used = [name for pair in pairs for name in pair]
+    if len(used) != len(set(used)):
+        raise ValueError('A body appears in more than one interlocked pair')
+    for first, second in pairs:
+        for name in (first, second):
+            if name not in by_name:
+                raise ValueError(f'Interlocked body not found: {name}')
+            if by_name[name]['mate_name']:
+                raise ValueError(f'Laminated bodies cannot be interlocked: {name}')
+        fit = helper.fit(profiles[first], profiles[second], config['part_gap_mm'])
+        by_name[first]['interlock'] = dict(fit, role='first', partner=second)
+        by_name[second]['interlock'] = {'role': 'second', 'partner': first}
+        print('INTERLOCKED', first, second, round(fit['pair_width_mm'], 3),
+              round(fit['pair_height_mm'], 3), flush=True)
+
+
 def generate(model_path, config_path, destination):
     config = json.load(open(config_path))
     os.makedirs(destination, exist_ok=True)
@@ -54,6 +90,7 @@ def generate(model_path, config_path, destination):
     if expected is not None and len(bodies) != expected:
         raise ValueError(f'Expected {expected} bodies, found {len(bodies)}')
     records = []
+    profiles = {}
     for index, body in enumerate(bodies, 1):
         shape = body.Shape
         if shape.isNull() or not shape.isValid():
@@ -124,6 +161,7 @@ def generate(model_path, config_path, destination):
         p_bounds = profile.BoundBox
         if p_bounds.ZLength > 1e-5:
             raise ValueError(f'Profile is not planar: {body.Name}')
+        profiles[body.Name] = profile.copy()
         filename = body.Name + '.dxf'
         path = os.path.join(profiles_dir, filename)
         export_feature.Shape = profile
@@ -149,11 +187,13 @@ def generate(model_path, config_path, destination):
         })
         if index % 50 == 0:
             print('EXPORTED', index, len(bodies), flush=True)
+    add_interlocks(config, records, profiles)
     manifest = os.path.join(destination, 'manifest.csv')
     with open(manifest, 'w', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=[k for k in records[0] if k not in ('view_u', 'view_v')])
+        hidden = ('view_u', 'view_v', 'interlock')
+        writer = csv.DictWriter(stream, fieldnames=[k for k in records[0] if k not in hidden])
         writer.writeheader()
-        writer.writerows({k: v for k, v in record.items() if k not in ('view_u', 'view_v')} for record in records)
+        writer.writerows({k: v for k, v in record.items() if k not in hidden} for record in records)
     with open(os.path.join(destination, 'manifest.json'), 'w') as stream:
         json.dump(records, stream, indent=2)
     print('DONE', len(records), 'PROFILES', destination, flush=True)

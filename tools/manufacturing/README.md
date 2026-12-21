@@ -38,6 +38,16 @@ contains:
   onto at most two adjacent sheets in the initial layout.
 - `packing_groups`: a partition of every independent body into groups whose
   sheet span should be minimized.
+- `interlocked_pairs`: optional `[first, second]` body pairs packed as one
+  rectangle. The profile exporter turns the second profile 180 degrees in its
+  plane and slides it against the first until the two are `part_gap_mm` apart,
+  picking the offset with the smallest combined rectangle (for example two
+  triangular supports, hypotenuse to hypotenuse). The fit is stored on the
+  manifest records; the packers place the rectangle as one item and expand it
+  into both bodies, each with its own profile, DXF and part ID. List only the
+  first body in `packing_groups`; the second goes wherever the first goes.
+  Interlocked bodies cannot also be laminated or nested. See
+  `interlocked_pairs.py`.
 - `hard_groups`: group names used to form adjacent-sheet blocks in the first
   sheet-order search. Later proximity searches can change their span; inspect
   the final layout's group metrics.

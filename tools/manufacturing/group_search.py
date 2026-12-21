@@ -13,6 +13,8 @@ from optimize_sheet_order import optimize as optimize_sheet_order
 def group_definitions(layout, manifest, config):
     records={r['body_name']:r for r in manifest}
     nested={n for faces in layout.get('nested_groups',{}).values() for n in faces}
+    # Interlocked seconds are placed with their first body.
+    nested|=set(layout.get('interlocked_pairs',{}).values())
     packing=set(records)-nested
     groups=config['packing_groups']
     members=[name for names in groups.values() for name in names]

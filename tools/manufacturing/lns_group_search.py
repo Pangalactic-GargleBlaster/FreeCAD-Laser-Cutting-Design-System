@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from pack_laser_rectangles import Sheet, ceil_mm, validate
+import interlocked_pairs
 
 
 def main():
@@ -25,9 +26,11 @@ def main():
     groups = layout['packing_groups']
     nested_groups = layout['nested_groups']
     nested = {name for names in nested_groups.values() for name in names}
+    # Second bodies of interlocked pairs travel with their first body, which
+    # packs at the pair rectangle's size; both are expanded again at the end.
+    nested |= set(interlocked_pairs.seconds(records))
     names = [name for name in records if name not in nested]
-    dims = {name: (ceil_mm(records[name]['width_mm']),
-                   ceil_mm(records[name]['height_mm'])) for name in names}
+    dims = {name: interlocked_pairs.packing_dims(records, name) for name in names}
     gap = layout['part_gap_mm']
     sheet_width = layout['sheet_width_mm']
     sheet_height = layout['sheet_height_mm']
@@ -93,7 +96,8 @@ def main():
                                         p['height_mm'],int(p['rotation_deg']==90)))
         return sheet
 
-    sheets=[from_positions([p for p in s['parts'] if p['body_name'] not in nested])
+    sheets=[from_positions([interlocked_pairs.collapse(p) for p in s['parts']
+                            if p['body_name'] not in nested])
             for s in layout['sheets']]
 
     def metrics(ss):
@@ -221,7 +225,7 @@ def main():
                 expanded.append({'body_name':face,'x_mm':x,'y_mm':y,
                                  'width_mm':w,'height_mm':h,
                                  'rotation_deg':p['rotation_deg']})
-        sheet.parts=expanded
+        sheet.parts=[q for p in expanded for q in interlocked_pairs.expand(p,records)]
     if sorted(p['body_name'] for s in sheets for p in s.parts)!=sorted(records):
         raise ValueError('Missing or duplicated output body')
     layout['sheets']=[{'number':i+1,'parts':s.parts} for i,s in enumerate(sheets)]

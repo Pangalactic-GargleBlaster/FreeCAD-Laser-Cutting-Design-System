@@ -43,8 +43,9 @@ def profile_for_body(body, record):
 
 def placed_profile(profile, placement):
     shape = profile.copy()
-    if placement['rotation_deg'] == 90:
-        shape.rotate(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 90)
+    # 180 and 270 come from the second body of an interlocked pair.
+    if placement['rotation_deg'] in (90, 180, 270):
+        shape.rotate(App.Vector(0, 0, 0), App.Vector(0, 0, 1), placement['rotation_deg'])
     elif placement['rotation_deg'] != 0:
         raise ValueError(f"Unsupported rotation: {placement['rotation_deg']}")
     b = shape.BoundBox
